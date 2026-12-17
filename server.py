@@ -23,7 +23,7 @@ async def auth(request,call_next):
             try: ok=secrets.compare_digest(base64.b64decode(h[6:]).decode().split(':',1)[1],PASSWORD)
             except Exception: ok=False
         if not ok:
-            return Response('Нужен пароль',status_code=401,headers={'WWW-Authenticate':'Basic realm="Name on skin"'})
+            return Response('Password required',status_code=401,headers={'WWW-Authenticate':'Basic realm="Name on skin"'})
     return await call_next(request)
 
 def cleanup():
@@ -44,9 +44,9 @@ def work(jid,src,name,font,photo=False):
             fn(src,name,FONTS[font],f'/app/out/{jid}.{ext}',progress=lambda p: jobs[jid].update(progress=p),real=font in REAL)
             jobs[jid].update(status='done',progress=1,url=f'/out/{jid}.{ext}',kind='photo' if photo else 'video')
         except PL.NoMarkers:
-            jobs[jid].update(status='error',error='Не нашёл точки-маркеры на первом кадре. Нужны 3–5 тёмных точек на коже, хорошо видимых в начале видео.')
+            jobs[jid].update(status='error',error='No marker dots found in the first frame. Needs 3-5 dark dots on the skin, clearly visible at the start.')
         except Exception as e:
-            jobs[jid].update(status='error',error='Не удалось обработать видео: '+str(e)[:120])
+            jobs[jid].update(status='error',error='Could not process the file: '+str(e)[:120])
         finally:
             if src.startswith('/app/uploads/'):
                 try: os.remove(src)
@@ -55,7 +55,7 @@ def work(jid,src,name,font,photo=False):
 @app.post('/api/render')
 async def create(name:str=Form(...),font:str=Form('hand'),video:UploadFile=File(None)):
     name=name.strip()
-    if not name or len(name)>30 or font not in FONTS: raise HTTPException(400,'Имя пустое или длиннее 30 символов')
+    if not name or len(name)>30 or font not in FONTS: raise HTTPException(400,'Name is empty or longer than 30 characters')
     jid=uuid.uuid4().hex[:10]
     src='/app/media/src.mp4'; photo=False
     if video is not None and video.filename:
