@@ -1,18 +1,21 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Name</title>
+<title>makesigna</title>
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
 <style>
 *{box-sizing:border-box}body{margin:0;font:16px system-ui,sans-serif;background:#111;color:#eee;display:flex;justify-content:center}
 main{width:100%;max-width:440px;padding:24px 16px}
-h1{font-size:20px;margin:0 0 16px}
+.brand{display:flex;align-items:center;gap:12px;margin:4px 0 22px}.brand img{height:52px}.brand span{font-size:30px;font-weight:700;letter-spacing:-.5px}.brand b{color:#1fb1f5}
+h1{font-size:16px;font-weight:500;color:#aaa;margin:0 0 14px}
 form{display:flex;gap:8px;flex-wrap:wrap}
 input,select,button{font:inherit;padding:12px;border-radius:8px;border:1px solid #333;background:#1c1c1c;color:#eee}
-input{flex:1 1 100%}select{flex:1}button{background:#e11d48;border:0;font-weight:600;cursor:pointer}button:disabled{opacity:.5}
-.bar{height:6px;background:#222;border-radius:3px;margin:16px 0;overflow:hidden;display:none}.bar i{display:block;height:100%;width:0;background:#e11d48;transition:width .3s}
+input{flex:1 1 100%}select{flex:1}button{background:#1fb1f5;border:0;font-weight:600;cursor:pointer}button:disabled{opacity:.5}
+.bar{height:6px;background:#222;border-radius:3px;margin:16px 0;overflow:hidden;display:none}.bar i{display:block;height:100%;width:0;background:#1fb1f5;transition:width .3s}
 video{width:100%;border-radius:10px;margin-top:16px;background:#000}
-.up{flex:1 1 100%;border:1px dashed #555;border-radius:8px;padding:14px;text-align:center;cursor:pointer;color:#bbb}.up.has{border-color:#e11d48;color:#eee}
-a.dl{display:none;margin-top:10px;color:#e11d48}#msg{margin-top:12px;color:#aaa;min-height:1em}
+.up{flex:1 1 100%;border:1px dashed #555;border-radius:8px;padding:14px;text-align:center;cursor:pointer;color:#bbb}.up.has{border-color:#1fb1f5;color:#eee}
+a.dl{display:none;margin-top:10px;color:#1fb1f5}#msg{margin-top:12px;color:#aaa;min-height:1em}
 </style>
 <main>
+<header class="brand"><img src="/logo.svg" alt=""><span>make<b>signa</b></span></header>
 <h1>Client name on the model's body</h1>
 <form id="f"><input id="name" placeholder="Client name" maxlength="30" required autofocus>
 <select id="font"><option value="real">Marker on skin (realistic)</option><option value="hand">Handwriting (uneven)</option><option value="pen">Handwriting (pen)</option><option value="marker">Marker</option><option value="script">Calligraphy</option></select>
