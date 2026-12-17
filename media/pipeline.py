@@ -1,0 +1,119 @@
+import cv2, numpy as np, subprocess, os, sys
+sys.path.insert(0,'/app/media')
+from scipy.signal import savgol_filter
+from render import hand_layer, text_layer, HAND
+from t2 import detect
+
+class NoMarkers(Exception): pass
+
+def _bh(img,s):
+    k=int(41*s)|1
+    g=cv2.GaussianBlur(cv2.cvtColor(img,cv2.COLOR_BGR2GRAY),(0,0),2)
+    return cv2.morphologyEx(g,cv2.MORPH_BLACKHAT,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(k,k))).astype(np.float32),g
+
+def _refine(b,p,r):
+    x,y=int(p[0]),int(p[1]);H,W=b.shape
+    x0,x1,y0,y1=max(x-r,0),min(x+r,W),max(y-r,0),min(y+r,H)
+    if x1<=x0 or y1<=y0: return None
+    w=b[y0:y1,x0:x1].copy(); w[w<np.percentile(w,90)*0.6]=0; w[w<25]=0
+    if w.sum()<1: return None
+    ys,xs=np.mgrid[y0:y1,x0:x1]
+    return np.array([(xs*w).sum()/w.sum(),(ys*w).sum()/w.sum()],np.float32)
+
+def track(src,progress=None):
+    cap=cv2.VideoCapture(src)
+    n=int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    ok,fr=cap.read()
+    if not ok: raise ValueError('video unreadable')
+    H,W=fr.shape[:2]; s=H/1920
+    cands=detect(fr)
+    if not cands: raise NoMarkers()
+    mx=max(c[2] for c in cands)
+    mk=sorted([c for c in cands if c[2]>=0.6*mx],key=lambda c:-c[2])[:8]
+    if len(mk)<3: raise NoMarkers()
+    P=np.array([c[0] for c in mk],np.float32)
+    b,g=_bh(fr,s); P=np.array([_refine(b,p,int(18*s)) if _refine(b,p,int(18*s)) is not None else p for p in P],np.float32)
+    pts=[P.copy()]; prev=g.astype(np.uint8); lw=(int(41*s)|1,)*2
+    i=1
+    while True:
+        ok,fr=cap.read()
+        if not ok: break
+        b,g=_bh(fr,s); cur=g.astype(np.uint8)
+        nxt,st,_=cv2.calcOpticalFlowPyrLK(prev,cur,P.reshape(-1,1,2),None,winSize=lw,maxLevel=3)
+        back,_,_=cv2.calcOpticalFlowPyrLK(cur,prev,nxt,None,winSize=lw,maxLevel=3)
+        nxt=nxt.reshape(-1,2); err=np.linalg.norm(back.reshape(-1,2)-P,axis=1)
+        N=P.copy(); okm=[]
+        for k in range(len(P)):
+            r=_refine(b,nxt[k],int(14*s)) if (st[k][0] and err[k]<3*s+1) else None
+            okm.append(r is not None); N[k]=r if r is not None else nxt[k]
+        good=[k for k in range(len(P)) if okm[k]]
+        if len(good)<len(P) and len(good)>=2:
+            M,_=cv2.estimateAffinePartial2D(P[good],N[good])
+            if M is not None:
+                for k in range(len(P)):
+                    if not okm[k]: N[k]=M@np.array([*P[k],1])
+        pts.append(N.copy()); P=N; prev=cur; i+=1
+        if progress and i%5==0: progress(min(i/max(n,1),1)*0.4)
+    cap.release()
+    return np.array(pts),(W,H)
+
+def process(src,name,font,out,progress=None,real=False):
+    pts,(W,H)=track(src,progress)
+    s=H/1920
+    Praw=pts.copy()
+    if len(pts)>=9: pts=savgol_filter(pts,9,2,axis=0)
+    ref=pts[0]
+    TW,TH=1000,400
+    mask=hand_layer(name,font,size=(TW,TH),real=real) if font in HAND else text_layer(name,font=font,size=(TW,TH))
+    c=ref.mean(0); spread=ref[:,0].max()-ref[:,0].min()
+    sc=max(spread*1.13,120*s)/TW
+    A=np.array([[sc,0,c[0]-TW*sc/2],[0,sc,c[1]-TH*sc/2+4*s],[0,0,1]])
+    cap=cv2.VideoCapture(src); fps=cap.get(cv2.CAP_PROP_FPS) or 30
+    tmp=out+'.noaudio.mp4'
+    p=subprocess.Popen(['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','bgr24','-s',f'{W}x{H}','-r',str(fps),'-i','-','-c:v','libx264','-crf','17','-pix_fmt','yuv420p',tmp],stdin=subprocess.PIPE)
+    KB=cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(int(41*s)|1,)*2)
+    ink=np.array([0.10,0.12,0.20],np.float32); n=len(pts)
+    for i in range(n):
+        ok,fr=cap.read()
+        if not ok: break
+        dm=np.zeros((H,W),np.uint8)
+        g=cv2.GaussianBlur(cv2.cvtColor(fr,cv2.COLOR_BGR2GRAY),(0,0),1.5)
+        bhm=cv2.morphologyEx(g,cv2.MORPH_BLACKHAT,KB)
+        r=int(46*s)
+        for q in Praw[i]:
+            x,y=int(q[0]),int(q[1])
+            x0,y0=max(x-r,0),max(y-r,0)
+            win=(bhm[y0:y+r,x0:x+r]>10).astype(np.uint8)
+            nl,lab,st,_=cv2.connectedComponentsWithStats(win)
+            cy,cx=y-y0,x-x0; sub=np.zeros_like(win)
+            for l in range(1,nl):
+                ys,xs=np.where(lab==l)
+                if np.min((ys-cy)**2+(xs-cx)**2)<(22*s)**2 and st[l,4]<2500*s*s: sub[lab==l]=1
+            dm[y0:y+r,x0:x+r]|=(sub*255)
+            cv2.circle(dm,(x,y),int(15*s),255,-1)
+        dm=cv2.dilate(dm,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(int(15*s)|1,)*2))
+        fr=cv2.inpaint(fr,dm,7,cv2.INPAINT_TELEA)
+        Hm,_=cv2.findHomography(ref,pts[i],0)
+        a=cv2.warpPerspective(mask,Hm@A,(W,H),flags=cv2.INTER_LINEAR)
+        a=cv2.GaussianBlur(a,(0,0),0.8)
+        if real:
+            # follow skin relief: shift ink along shading gradient, let skin texture show through
+            gl=cv2.GaussianBlur(cv2.cvtColor(fr,cv2.COLOR_BGR2GRAY).astype(np.float32),(0,0),9*s)
+            gx=cv2.Sobel(gl,cv2.CV_32F,1,0,ksize=3)/8; gy=cv2.Sobel(gl,cv2.CV_32F,0,1,ksize=3)/8
+            xx,yy=np.meshgrid(np.arange(W,dtype=np.float32),np.arange(H,dtype=np.float32))
+            a=cv2.remap(a,xx+gx*1.6*s,yy+gy*1.6*s,cv2.INTER_LINEAR)
+            gray=cv2.cvtColor(fr,cv2.COLOR_BGR2GRAY).astype(np.float32)
+            hf=(gray-cv2.GaussianBlur(gray,(0,0),3*s))/255
+            tex=np.clip(1+hf*3.0,0.7,1.3)[...,None]
+        f=fr.astype(np.float32)/255
+        lum=cv2.GaussianBlur(cv2.cvtColor(fr,cv2.COLOR_BGR2GRAY).astype(np.float32)/255,(0,0),6)
+        col=f*ink*2.2*(0.55+0.7*lum)[...,None]+ink*0.25
+        if real: col=col*tex
+        al=(a*(0.80 if real else 0.88))[...,None]
+        res=f*(1-al)+np.minimum(col,1)*al
+        p.stdin.write((np.clip(res,0,1)*255).astype(np.uint8).tobytes())
+        if progress and i%3==0: progress(0.4+0.6*(i+1)/n)
+    p.stdin.close(); p.wait(); cap.release()
+    subprocess.run(['ffmpeg','-v','error','-y','-i',tmp,'-i',src,'-map','0:v','-map','1:a?','-c','copy','-shortest',out],check=True)
+    os.remove(tmp)
+    if progress: progress(1.0)
