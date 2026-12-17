@@ -24,7 +24,7 @@ def hand_layer(name, font, size=(1000,400), seed=None, real=False):
     # measure total width, scale to fit
     tmp=ImageDraw.Draw(Image.new('L',(10,10)))
     tw=tmp.textlength(name,font=f0)
-    k=min(1.0,(W*S*0.9)/max(tw,1))
+    k=min(1.0,(W*S*0.9)/max(tw*1.15,1))
     base=int(base*k)
     cv=np.zeros((H*S,W*S),np.float32)
     x=W*S*0.05
@@ -52,7 +52,7 @@ def hand_layer(name, font, size=(1000,400), seed=None, real=False):
         yy1,xx1=min(y0+la.shape[0],H*S),min(x0+la.shape[1],W*S)
         if yy1>yy0 and xx1>xx0:
             cv[yy0:yy1,xx0:xx1]=np.maximum(cv[yy0:yy1,xx0:xx1],la[yy0-y0:yy1-y0,xx0-x0:xx1-x0])
-        x+=w*(rng.uniform(0.9,1.08) if real else rng.uniform(0.80,0.98))
+        x+=w*(rng.uniform(1.0,1.1) if real else rng.uniform(0.95,1.06))+base*0.03
     # centre horizontally
     cols=np.where(cv.max(0)>0.1)[0]
     if len(cols):
