@@ -16,21 +16,22 @@ a.dl{display:none;margin-top:10px;color:#e11d48}#msg{margin-top:12px;color:#aaa;
 <h1>Имя клиента на теле модели</h1>
 <form id="f"><input id="name" placeholder="Имя клиента" maxlength="30" required autofocus>
 <select id="font"><option value="real">Фломастер на коже (реалистичный)</option><option value="hand">Почерк (неровный)</option><option value="pen">Почерк (ручка)</option><option value="marker">Маркер</option><option value="script">Каллиграфия</option></select>
-<label class="up" id="uplbl"><input type="file" id="file" accept="video/*" hidden><span id="upt">Загрузить видео с точками</span></label>
+<label class="up" id="uplbl"><input type="file" id="file" accept="video/*,image/*" hidden><span id="upt">Загрузить видео или фото с точками</span></label>
 <button id="go">Нарисовать</button></form>
 <div class="bar" id="bar"><i id="fill"></i></div><div id="msg"></div>
+<img id="im" style="display:none;width:100%;border-radius:10px;margin-top:16px">
 <video id="v" controls playsinline loop muted autoplay src="/example-james.mp4"></video>
-<a class="dl" id="dl" download>Скачать видео</a>
+<a class="dl" id="dl" download>Скачать результат</a>
 </main>
 <script>
 const $=id=>document.getElementById(id);
-$('file').onchange=()=>{const f=$('file').files[0];$('upt').textContent=f?f.name:'Загрузить видео с точками';$('uplbl').classList.toggle('has',!!f)};
+$('file').onchange=()=>{const f=$('file').files[0];$('upt').textContent=f?f.name:'Загрузить видео или фото с точками';$('uplbl').classList.toggle('has',!!f)};
 $('f').onsubmit=async e=>{e.preventDefault();$('go').disabled=true;$('bar').style.display='block';$('fill').style.width='0';$('dl').style.display='none'; const fd=new FormData();fd.append('name',$('name').value);fd.append('font',$('font').value);if($('file').files[0])fd.append('video',$('file').files[0]);
- $('msg').textContent=$('file').files[0]?'Загружаю видео…':'Рисую, около минуты…';
+ $('msg').textContent=$('file').files[0]?'Загружаю файл…':'Рисую, около минуты…';
  let r;try{r=await fetch('/api/render',{method:'POST',body:fd})}catch(_){$('msg').textContent='Не удалось загрузить видео: связь прервалась. Попробуйте файл поменьше или повторите.';$('go').disabled=false;return}
- if(!r.ok){let d='';try{d=(await r.json()).detail||''}catch(_){}$('msg').textContent=r.status===413?'Видео слишком большое (до 400 МБ)':'Ошибка '+r.status+(d?': '+d:'');$('go').disabled=false;return}
+ if(!r.ok){let d='';try{d=(await r.json()).detail||''}catch(_){}$('msg').textContent=r.status===413?'Файл слишком большой (до 400 МБ)':'Ошибка '+r.status+(d?': '+d:'');$('go').disabled=false;return}
  const {id}=await r.json();
  const t=setInterval(async()=>{const j=await (await fetch('/api/job/'+id)).json();$('fill').style.width=(j.progress*100)+'%';if(j.status==='running')$('msg').textContent=j.progress<.4?'Ищу и отслеживаю точки…':'Рисую имя и убираю точки…';
-  if(j.status==='done'){clearInterval(t);$('v').src=j.url;$('v').play();$('dl').href=j.url;$('dl').style.display='inline';$('msg').textContent='Готово';$('go').disabled=false}
+  if(j.status==='done'){clearInterval(t);if(j.kind==='photo'){$('v').style.display='none';$('im').style.display='block';$('im').src=j.url}else{$('im').style.display='none';$('v').style.display='block';$('v').src=j.url;$('v').play()}$('dl').href=j.url;$('dl').style.display='inline';$('msg').textContent='Готово';$('go').disabled=false}
   if(j.status==='error'){clearInterval(t);$('msg').textContent=j.error;$('go').disabled=false}},1000)};
 </script></html>

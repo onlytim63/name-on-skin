@@ -35,12 +35,14 @@ def cleanup():
                 if now-os.path.getmtime(p)>24*3600: os.remove(p)
             except OSError: pass
 
-def work(jid,src,name,font):
+def work(jid,src,name,font,photo=False):
     with lock:
         cleanup()
         try:
-            PL.process(src,name,FONTS[font],f'/app/out/{jid}.mp4',progress=lambda p: jobs[jid].update(progress=p),real=font in REAL)
-            jobs[jid].update(status='done',progress=1,url=f'/out/{jid}.mp4')
+            ext='jpg' if photo else 'mp4'
+            fn=PL.process_image if photo else PL.process
+            fn(src,name,FONTS[font],f'/app/out/{jid}.{ext}',progress=lambda p: jobs[jid].update(progress=p),real=font in REAL)
+            jobs[jid].update(status='done',progress=1,url=f'/out/{jid}.{ext}',kind='photo' if photo else 'video')
         except PL.NoMarkers:
             jobs[jid].update(status='error',error='Не нашёл точки-маркеры на первом кадре. Нужны 3–5 тёмных точек на коже, хорошо видимых в начале видео.')
         except Exception as e:
@@ -55,16 +57,17 @@ async def create(name:str=Form(...),font:str=Form('hand'),video:UploadFile=File(
     name=name.strip()
     if not name or len(name)>30 or font not in FONTS: raise HTTPException(400,'Имя пустое или длиннее 30 символов')
     jid=uuid.uuid4().hex[:10]
-    src='/app/media/src.mp4'
+    src='/app/media/src.mp4'; photo=False
     if video is not None and video.filename:
-        src=f'/app/uploads/{jid}.mp4'; size=0
+        photo=(video.content_type or '').startswith('image/') or video.filename.lower().endswith(('.jpg','.jpeg','.png','.webp','.heic'))
+        src=f'/app/uploads/{jid}.'+('img' if photo else 'mp4'); size=0
         with open(src,'wb') as f:
             while chunk:=await video.read(1<<20):
                 size+=len(chunk)
                 if size>400<<20: f.close(); os.remove(src); raise HTTPException(413,'too big')
                 f.write(chunk)
     jobs[jid]={'status':'running','progress':0}
-    threading.Thread(target=work,args=(jid,src,name,font),daemon=True).start()
+    threading.Thread(target=work,args=(jid,src,name,font,photo),daemon=True).start()
     return {'id':jid}
 
 @app.get('/api/job/{jid}')

@@ -1,6 +1,6 @@
 import cv2,numpy as np
 def detect(im):
-    s=im.shape[0]/1920
+    s=max(im.shape[:2])/1920
     ycc=cv2.cvtColor(im,cv2.COLOR_BGR2YCrCb)
     skin=((ycc[...,1]>135)&(ycc[...,1]<185)&(ycc[...,2]>80)&(ycc[...,2]<135)&(ycc[...,0]>70)).astype(np.uint8)
     skin=cv2.morphologyEx(skin,cv2.MORPH_CLOSE,np.ones((5,5),np.uint8))
