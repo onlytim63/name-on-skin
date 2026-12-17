@@ -28,26 +28,26 @@ def hand_layer(name, font, size=(1000,400), seed=None, real=False):
     base=int(base*k)
     cv=np.zeros((H*S,W*S),np.float32)
     x=W*S*0.05
-    slope=rng.uniform(-0.05,0.05)
+    slope=rng.uniform(-0.012,0.012)
     widths=[]
     for ch in name:
-        sz=int(base*(rng.uniform(0.74,1.22) if real else rng.uniform(0.82,1.15)))
+        sz=int(base*(rng.uniform(0.86,1.12) if real else rng.uniform(0.88,1.1)))
         f=ImageFont.truetype(fpath,sz)
         w=tmp.textlength(ch,font=f)
-        dy=rng.uniform(-0.09,0.09)*base
-        ang=rng.uniform(-11,11)
-        if real: dy=rng.uniform(-0.10,0.10)*base+slope*(x-W*S*0.05); ang=rng.uniform(-12,12)+slope*40
+        dy=rng.uniform(-0.035,0.035)*base
+        ang=rng.uniform(-7,7)
+        if real: dy=rng.uniform(-0.03,0.03)*base+slope*(x-W*S*0.05); ang=rng.uniform(-7,7)+slope*40
         pad=int(base*0.5)
         li=Image.new('L',(int(w)+2*pad,int(base*1.6)),0)
-        ImageDraw.Draw(li).text((pad,int(base*0.15)),ch,font=f,fill=255)
-        li=li.rotate(ang,resample=Image.BICUBIC,center=(pad+w/2,base*0.9))
+        ImageDraw.Draw(li).text((pad,int(base*1.1)),ch,font=f,fill=255,anchor='ls')
+        li=li.rotate(ang,resample=Image.BICUBIC,center=(pad+w/2,base*1.1))
         la=np.array(li,np.float32)/255
         # thickness variation per letter
         t=rng.randint(1,3) if real else rng.randint(-1,3)
         kk=np.ones((3,3),np.uint8)
         if t>0: la=cv2.dilate(la,kk,iterations=t)
         elif t<0: la=cv2.erode(la,kk,iterations=1)
-        y0=int(H*S/2-base*0.85+dy); x0=int(x-pad)
+        y0=int(H*S/2+base*0.25-base*1.1+dy); x0=int(x-pad)
         yy0,xx0=max(y0,0),max(x0,0)
         yy1,xx1=min(y0+la.shape[0],H*S),min(x0+la.shape[1],W*S)
         if yy1>yy0 and xx1>xx0:
