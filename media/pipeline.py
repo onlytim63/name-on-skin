@@ -109,7 +109,10 @@ class Painter:
             cy,cx=y-y0,x-x0; sub=np.zeros_like(win)
             for l in range(1,nl):
                 ys,xs=np.where(lab==l)
-                if np.min((ys-cy)**2+(xs-cx)**2)<(22*s)**2 and st[l,4]<2500*s*s: sub[lab==l]=1
+                if np.min((ys-cy)**2+(xs-cx)**2)<(22*s)**2 and st[l,4]<2500*s*s:
+                    # keep only the part near the dot itself, never a shadow band running to the body edge
+                    keep=((ys-cy)**2+(xs-cx)**2)<=(20*s)**2
+                    sub[ys[keep],xs[keep]]=1
             dm[y0:y+r,x0:x+r]|=(sub*255)
             cv2.circle(dm,(x,y),int(15*s),255,-1)
         dm=cv2.dilate(dm,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(int(15*s)|1,)*2))
