@@ -113,7 +113,20 @@ class Painter:
             dm[y0:y+r,x0:x+r]|=(sub*255)
             cv2.circle(dm,(x,y),int(15*s),255,-1)
         dm=cv2.dilate(dm,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(int(15*s)|1,)*2))
-        fr=cv2.inpaint(fr,dm,7,cv2.INPAINT_TELEA)
+        if dm.any():
+            fill=cv2.inpaint(fr,dm,7,cv2.INPAINT_TELEA)
+            # feathered mask: no hard edge around the patch, so it cannot read as a hole
+            sa=cv2.GaussianBlur(dm,(0,0),max(2.5*s,1.5)).astype(np.float32)/255
+            sa=np.clip(sa*1.6,0,1)[...,None]
+            # put skin grain back into the smooth fill (inpaint leaves it plastic)
+            gr=cv2.cvtColor(fr,cv2.COLOR_BGR2GRAY).astype(np.float32)
+            hf=gr-cv2.GaussianBlur(gr,(0,0),2)
+            ring=(cv2.dilate(dm,np.ones((int(41*s)|1,)*2,np.uint8))>0)&(dm==0)
+            sg=float(hf[ring].std()) if ring.sum()>50 else 1.0
+            self._n=getattr(self,'_n',0)+1; rng=np.random.default_rng(self._n)
+            noise=cv2.GaussianBlur(rng.standard_normal(dm.shape).astype(np.float32),(0,0),0.8)*sg*1.2
+            fill=np.clip(fill.astype(np.float32)+noise[...,None],0,255)
+            fr=(fr.astype(np.float32)*(1-sa)+fill*sa).astype(np.uint8)
         Hm,_=cv2.findHomography(self.ref,pcur,0)
         a=cv2.warpPerspective(self.mask,Hm@self.A,(W,H),flags=cv2.INTER_LINEAR)
         a=cv2.GaussianBlur(a,(0,0),0.8)
