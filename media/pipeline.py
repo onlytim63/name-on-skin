@@ -3,6 +3,7 @@ sys.path.insert(0,'/app/media')
 from scipy.signal import savgol_filter
 from render import hand_layer, text_layer, HAND
 from t2 import detect
+from markers import detect_markers
 
 class NoMarkers(Exception): pass
 
@@ -23,25 +24,40 @@ def _refine(b,p,r):
 def scale_of(fr): return max(fr.shape[:2])/1920
 
 def find_markers(fr):
+    """Auto-detect marker dots on a frame. Returns (points, scale)."""
     s=scale_of(fr)
-    cands=detect(fr)
-    if not cands: raise NoMarkers()
-    mx=max(c[2] for c in cands)
-    mk=sorted([c for c in cands if c[2]>=0.6*mx],key=lambda c:-c[2])[:8]
-    if len(mk)<3: raise NoMarkers()
-    P=np.array([c[0] for c in mk],np.float32)
-    b,g=_bh(fr,s)
-    out=[]
-    for q in P:
-        r=_refine(b,q,int(18*s)); out.append(r if r is not None else q)
-    return np.array(out,np.float32),s
+    pts=[]
+    cands=detect(fr)   # skin-colour based, precise on neutral light
+    if cands:
+        mx=max(c[2] for c in cands)
+        mk=sorted([c for c in cands if c[2]>=0.6*mx],key=lambda c:-c[2])[:8]
+        if len(mk)>=3: pts=[c[0] for c in mk]
+    if not pts: pts=detect_markers(fr)
+    return np.array(pts,np.float32).reshape(-1,2),s
 
-def track(src,progress=None):
+def snap(fr,pts,s):
+    """Move clicked/auto points onto the centre of the nearest dark blob."""
+    b,_=_bh(fr,s); out=[]
+    for q in pts:
+        r=_refine(b,q,int(18*s)); out.append(r if r is not None else np.array(q,np.float32))
+    return np.array(out,np.float32)
+
+def resolve_markers(fr,markers=None):
+    s=scale_of(fr)
+    if markers is not None and len(markers)>=3:
+        P=snap(fr,np.array(markers,np.float32),s)
+    else:
+        P,s=find_markers(fr)
+        if len(P)<3: raise NoMarkers()
+        P=snap(fr,P,s)
+    return P,s
+
+def track(src,progress=None,markers=None):
     cap=cv2.VideoCapture(src)
     n=int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     ok,fr=cap.read()
     if not ok: raise ValueError('video unreadable')
-    P,s=find_markers(fr)
+    P,s=resolve_markers(fr,markers)
     H,W=fr.shape[:2]
     _,g=_bh(fr,s)
     pts=[P.copy()]; prev=g.astype(np.uint8); lw=(int(41*s)|1,)*2
@@ -117,19 +133,19 @@ class Painter:
         res=f*(1-al)+np.minimum(col,1)*al
         return (np.clip(res,0,1)*255).astype(np.uint8)
 
-def process_image(src,name,font,out,progress=None,real=False):
+def process_image(src,name,font,out,progress=None,real=False,markers=None):
     fr=cv2.imread(src)
     if fr is None: raise ValueError('image unreadable')
     m=max(fr.shape[:2])
     if m>3000: fr=cv2.resize(fr,None,fx=3000/m,fy=3000/m,interpolation=cv2.INTER_AREA)
-    P,s=find_markers(fr); H,W=fr.shape[:2]
+    P,s=resolve_markers(fr,markers); H,W=fr.shape[:2]
     if progress: progress(0.4)
     res=Painter(P,W,H,s,name,font,real).apply(fr,P,P)
     cv2.imwrite(out,res,[cv2.IMWRITE_JPEG_QUALITY,95])
     if progress: progress(1.0)
 
-def process(src,name,font,out,progress=None,real=False):
-    pts,(W,H)=track(src,progress)
+def process(src,name,font,out,progress=None,real=False,markers=None):
+    pts,(W,H)=track(src,progress,markers)
     s=max(W,H)/1920
     Praw=pts.copy()
     if len(pts)>=9: pts=savgol_filter(pts,9,2,axis=0)

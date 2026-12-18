@@ -13,7 +13,7 @@ input{flex:1 1 100%}select{flex:1}button{background:#1fb1f5;border:0;font-weight
 video{width:100%;border-radius:10px;margin-top:16px;background:#000}
 .up{flex:1 1 100%;border:1px dashed #555;border-radius:8px;padding:14px;text-align:center;cursor:pointer;color:#bbb}.up.has{border-color:#1fb1f5;color:#eee}
 a.dl{display:none;margin-top:10px;color:#1fb1f5}#msg{margin-top:12px;color:#aaa;min-height:1em}
-</style>
+.ed{display:none;position:relative;margin-top:14px;border-radius:10px;overflow:hidden;line-height:0;cursor:crosshair;touch-action:manipulation}.ed img{width:100%}.pt{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border:2px solid #1fb1f5;border-radius:50%;background:rgba(31,177,245,.25);cursor:pointer}.hint{display:none;margin-top:8px;color:#aaa;font-size:14px}</style>
 <main>
 <header class="brand"><img src="/logo.svg" alt=""><span>make<b>sign</b></span></header>
 <h1>Client name on the model's body</h1>
@@ -22,19 +22,48 @@ a.dl{display:none;margin-top:10px;color:#1fb1f5}#msg{margin-top:12px;color:#aaa;
 <label class="up" id="uplbl"><input type="file" id="file" accept="video/*,image/*" hidden><span id="upt">Upload video/photo</span></label>
 <button id="go">Draw</button></form>
 <div class="bar" id="bar"><i id="fill"></i></div><div id="msg"></div>
+<div class="ed" id="ed"><img id="frame" alt=""></div>
+<div class="hint" id="hint"></div>
 <img id="im" style="display:none;width:100%;border-radius:10px;margin-top:16px">
 <video id="v" controls playsinline loop muted autoplay src="/example-james.mp4"></video>
 <a class="dl" id="dl" download>Download result</a>
 </main>
 <script>
 const $=id=>document.getElementById(id);
-$('file').onchange=()=>{const f=$('file').files[0];$('upt').textContent=f?f.name:'Upload video/photo';$('uplbl').classList.toggle('has',!!f)};
-$('f').onsubmit=async e=>{e.preventDefault();$('go').disabled=true;$('bar').style.display='block';$('fill').style.width='0';$('dl').style.display='none'; const fd=new FormData();fd.append('name',$('name').value);fd.append('font',$('font').value);if($('file').files[0])fd.append('video',$('file').files[0]);
- $('msg').textContent=$('file').files[0]?'Uploading file…':'Drawing, about a minute…';
- let r;try{r=await fetch('/api/render',{method:'POST',body:fd})}catch(_){$('msg').textContent='Upload failed: connection lost. Try a smaller file or retry.';$('go').disabled=false;return}
- if(!r.ok){let d='';try{d=(await r.json()).detail||''}catch(_){}$('msg').textContent=r.status===413?'File is too large (max 400 MB)':'Error '+r.status+(d?': '+d:'');$('go').disabled=false;return}
- const {id}=await r.json();
- const t=setInterval(async()=>{const j=await (await fetch('/api/job/'+id)).json();$('fill').style.width=(j.progress*100)+'%';if(j.status==='running')$('msg').textContent=j.progress<.4?'Finding and tracking dots…':'Drawing the name and removing dots…';
-  if(j.status==='done'){clearInterval(t);if(j.kind==='photo'){$('v').style.display='none';$('im').style.display='block';$('im').src=j.url}else{$('im').style.display='none';$('v').style.display='block';$('v').src=j.url;$('v').play()}$('dl').href=j.url;$('dl').style.display='inline';$('msg').textContent='Done';$('go').disabled=false}
-  if(j.status==='error'){clearInterval(t);$('msg').textContent=j.error;$('go').disabled=false}},1000)};
+let up=null, pts=[];   // up: {id,width,height}, pts: [[x,y]] in frame pixels
+function drawPts(){
+  document.querySelectorAll('.pt').forEach(e=>e.remove());
+  pts.forEach((p,i)=>{const d=document.createElement('div');d.className='pt';
+    d.style.left=(p[0]/up.width*100)+'%';d.style.top=(p[1]/up.height*100)+'%';
+    d.onclick=e=>{e.stopPropagation();pts.splice(i,1);drawPts()};$('ed').appendChild(d)});
+  $('hint').textContent=pts.length+' dots. Click the photo to add a dot, click a dot to remove it. Need at least 3.';
+  $('go').disabled=pts.length<3;
+}
+$('ed').onclick=e=>{const r=$('frame').getBoundingClientRect();
+  pts.push([(e.clientX-r.left)/r.width*up.width,(e.clientY-r.top)/r.height*up.height]);drawPts()};
+$('file').onchange=async()=>{
+  const f=$('file').files[0];$('upt').textContent=f?f.name:'Upload video/photo';$('uplbl').classList.toggle('has',!!f);
+  up=null;pts=[];$('ed').style.display=$('hint').style.display='none';$('dl').style.display='none';
+  if(!f)return;
+  $('go').disabled=true;$('msg').textContent='Uploading and looking for dots…';
+  const fd=new FormData();fd.append('video',f);
+  let r;try{r=await fetch('/api/prepare',{method:'POST',body:fd})}catch(_){$('msg').textContent='Upload failed: connection lost. Try a smaller file or retry.';return}
+  if(!r.ok){let d='';try{d=(await r.json()).detail||''}catch(_){}$('msg').textContent=r.status===413?'File is too large (max 400 MB)':'Error '+r.status+(d?': '+d:'');return}
+  up=await r.json();pts=up.points;
+  $('frame').onload=()=>{$('ed').style.display='block';$('hint').style.display='block';drawPts();
+    $('msg').textContent=pts.length>=3?'Check the dots, then press Draw.':'Dots not found automatically. Click each dot on the photo.'};
+  $('frame').src=up.frame;
+};
+$('f').onsubmit=async e=>{e.preventDefault();
+  const fd=new FormData();fd.append('name',$('name').value);fd.append('font',$('font').value);
+  if(up){fd.append('upload',up.id);fd.append('points',JSON.stringify(pts))}
+  $('go').disabled=true;$('bar').style.display='block';$('fill').style.width='0';$('dl').style.display='none';$('msg').textContent='Drawing, about a minute…';
+  let r;try{r=await fetch('/api/render',{method:'POST',body:fd})}catch(_){$('msg').textContent='Connection lost, retry.';$('go').disabled=false;return}
+  if(!r.ok){let d='';try{d=(await r.json()).detail||''}catch(_){}$('msg').textContent='Error '+r.status+(d?': '+d:'');$('go').disabled=false;return}
+  const {id}=await r.json();
+  const t=setInterval(async()=>{const j=await (await fetch('/api/job/'+id)).json();$('fill').style.width=(j.progress*100)+'%';
+    if(j.status==='running')$('msg').textContent=j.progress<.4?'Tracking the dots…':'Drawing the name and removing dots…';
+    if(j.status==='done'){clearInterval(t);if(j.kind==='photo'){$('v').style.display='none';$('im').style.display='block';$('im').src=j.url}else{$('im').style.display='none';$('v').style.display='block';$('v').src=j.url;$('v').play()}
+      $('dl').href=j.url;$('dl').style.display='inline';$('msg').textContent='Done';$('go').disabled=up?pts.length<3:false}
+    if(j.status==='error'){clearInterval(t);$('msg').textContent=j.error;$('go').disabled=false}},1000)};
 </script></html>
