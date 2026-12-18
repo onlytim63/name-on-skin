@@ -113,7 +113,42 @@ class Painter:
             dm[y0:y+r,x0:x+r]|=(sub*255)
             cv2.circle(dm,(x,y),int(15*s),255,-1)
         dm=cv2.dilate(dm,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(int(15*s)|1,)*2))
-        fr=cv2.inpaint(fr,dm,7,cv2.INPAINT_TELEA)
+        if dm.any():
+            # Fill from skin pixels only: a dot at the body edge must not pull in the background colour.
+            lab=cv2.cvtColor(fr,cv2.COLOR_BGR2LAB).astype(np.float32)
+            near=cv2.dilate(dm,np.ones((int(41*s)|1,)*2,np.uint8))>0
+            ringm=near&(dm==0)
+            if ringm.sum()>50:
+                ref=np.median(lab[ringm],axis=0)
+                dlab=(lab-ref)*np.array([0.6,1,1],np.float32)
+                skin=(np.linalg.norm(dlab,axis=2)<20)&(dm==0)
+            else:
+                skin=(dm==0)
+            skin=cv2.erode(skin.astype(np.uint8),np.ones((int(5*s)|1,)*2,np.uint8)).astype(np.float32)
+            sg_=max(9*s,4)
+            num=cv2.GaussianBlur(fr.astype(np.float32)*skin[...,None],(0,0),sg_)
+            den=cv2.GaussianBlur(skin,(0,0),sg_)[...,None]
+            fill=num/np.maximum(den,1e-3)
+            tel=cv2.inpaint(fr,dm,7,cv2.INPAINT_TELEA).astype(np.float32)
+            wt=np.clip(den/0.15,0,1)
+            fill=fill*wt+tel*(1-wt)
+            # feathered mask: no hard edge around the patch, so it cannot read as a hole
+            sa=cv2.GaussianBlur(dm,(0,0),max(2.5*s,1.5)).astype(np.float32)/255
+            sa=np.clip(sa*1.6,0,1)
+            if ringm.sum()>50:
+                # keep real background (lighter than skin, different colour) untouched inside the patch
+                bg=((np.linalg.norm(dlab,axis=2)>=20)&(lab[...,0]>=ref[0]-8)).astype(np.float32)
+                sa=sa*(1-cv2.GaussianBlur(bg,(0,0),1.2))
+            sa=sa[...,None]
+            # put skin grain back into the smooth fill (inpaint leaves it plastic)
+            gr=cv2.cvtColor(fr,cv2.COLOR_BGR2GRAY).astype(np.float32)
+            hf=gr-cv2.GaussianBlur(gr,(0,0),2)
+            ring=(cv2.dilate(dm,np.ones((int(41*s)|1,)*2,np.uint8))>0)&(dm==0)
+            sg=float(hf[ring].std()) if ring.sum()>50 else 1.0
+            self._n=getattr(self,'_n',0)+1; rng=np.random.default_rng(self._n)
+            noise=cv2.GaussianBlur(rng.standard_normal(dm.shape).astype(np.float32),(0,0),0.8)*sg*1.2
+            fill=np.clip(fill.astype(np.float32)+noise[...,None],0,255)
+            fr=(fr.astype(np.float32)*(1-sa)+fill*sa).astype(np.uint8)
         Hm,_=cv2.findHomography(self.ref,pcur,0)
         a=cv2.warpPerspective(self.mask,Hm@self.A,(W,H),flags=cv2.INTER_LINEAR)
         a=cv2.GaussianBlur(a,(0,0),0.8)
