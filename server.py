@@ -86,6 +86,21 @@ async def prepare(video:UploadFile=File(...)):
     return {'id':uid,'kind':'photo' if photo else 'video','frame':f'/out/{uid}_frame.jpg',
             'width':fr.shape[1],'height':fr.shape[0],'points':[[float(x),float(y)] for x,y in pts]}
 
+@app.post('/api/preview')
+def preview(name:str=Form(...),font:str=Form('hand'),upload:str=Form(...),points:str=Form('')):
+    """Quick look: draw the name on the first frame only."""
+    name=name.strip()
+    if not name or len(name)>30 or font not in FONTS: raise HTTPException(400,'Name is empty or longer than 30 characters')
+    find_upload(upload)
+    try: markers=[[float(x),float(y)] for x,y in json.loads(points)] if points else None
+    except Exception: raise HTTPException(400,'bad points')
+    out=f'/app/out/{upload}_prev_{uuid.uuid4().hex[:6]}.jpg'
+    try:
+        PL.process_image(f'/app/out/{upload}_frame.jpg',name,FONTS[font],out,real=font in REAL,markers=markers)
+    except PL.NoMarkers: raise HTTPException(400,'Need at least 3 dots')
+    except Exception as e: raise HTTPException(400,str(e)[:100])
+    return {'url':out.replace('/app','')}
+
 @app.post('/api/render')
 async def create(name:str=Form(...),font:str=Form('hand'),upload:str=Form(''),points:str=Form(''),video:UploadFile=File(None)):
     name=name.strip()

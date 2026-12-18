@@ -20,7 +20,7 @@ a.dl{display:none;margin-top:10px;color:#1fb1f5}#msg{margin-top:12px;color:#aaa;
 <form id="f"><input id="name" placeholder="Client name" maxlength="30" required autofocus>
 <select id="font"><option value="real">Marker on skin (realistic)</option><option value="hand">Handwriting (uneven)</option><option value="pen">Handwriting (pen)</option><option value="marker">Marker</option><option value="script">Calligraphy</option></select>
 <label class="up" id="uplbl"><input type="file" id="file" accept="video/*,image/*" hidden><span id="upt">Upload video/photo</span></label>
-<button id="go">Draw</button></form>
+<button id="pv" type="button" disabled>Preview</button><button id="go">Draw</button></form>
 <div class="bar" id="bar"><i id="fill"></i></div><div id="msg"></div>
 <div class="ed" id="ed"><img id="frame" alt=""></div>
 <div class="hint" id="hint"></div>
@@ -37,7 +37,7 @@ function drawPts(){
     d.style.left=(p[0]/up.width*100)+'%';d.style.top=(p[1]/up.height*100)+'%';
     d.onclick=e=>{e.stopPropagation();pts.splice(i,1);drawPts()};$('ed').appendChild(d)});
   $('hint').textContent=pts.length+' dots. Click the photo to add a dot, click a dot to remove it. Need at least 3.';
-  $('go').disabled=pts.length<3;
+  $('go').disabled=$('pv').disabled=pts.length<3;
 }
 $('ed').onclick=e=>{const r=$('frame').getBoundingClientRect();
   pts.push([(e.clientX-r.left)/r.width*up.width,(e.clientY-r.top)/r.height*up.height]);drawPts()};
@@ -54,6 +54,15 @@ $('file').onchange=async()=>{
     $('msg').textContent=pts.length>=3?'Check the dots, then press Draw.':'Dots not found automatically. Click each dot on the photo.'};
   $('frame').src=up.frame;
 };
+$('pv').onclick=async()=>{
+  if(!up||!$('name').value.trim()){$('msg').textContent='Enter a name first';return}
+  const fd=new FormData();fd.append('name',$('name').value);fd.append('font',$('font').value);fd.append('upload',up.id);fd.append('points',JSON.stringify(pts));
+  $('pv').disabled=true;$('msg').textContent='Making preview…';
+  try{const r=await fetch('/api/preview',{method:'POST',body:fd});
+    if(!r.ok){let d='';try{d=(await r.json()).detail||''}catch(_){}$('msg').textContent='Error '+r.status+(d?': '+d:'')}
+    else{const j=await r.json();$('v').style.display='none';$('im').style.display='block';$('im').src=j.url;$('msg').textContent='Preview of the first frame. Press Draw for the full video.'}
+  }catch(_){$('msg').textContent='Connection lost, retry.'}
+  $('pv').disabled=pts.length<3};
 $('f').onsubmit=async e=>{e.preventDefault();
   const fd=new FormData();fd.append('name',$('name').value);fd.append('font',$('font').value);
   if(up){fd.append('upload',up.id);fd.append('points',JSON.stringify(pts))}
